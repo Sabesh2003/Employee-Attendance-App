@@ -1,140 +1,141 @@
 terraform {
+  required_version = ">= 1.5.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
   }
-
-  required_version = ">= 1.5.0"
 }
 
 provider "aws" {
   region = var.aws_region
-}
 
-# -------------------------
-# Default VPC
-# -------------------------
-
-data "aws_vpc" "default" {
-  default = true
-}
-
-# -------------------------
-# Default Subnets
-# -------------------------
-
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
+  default_tags {
+    tags = {
+      Project     = var.project_name
+      Environment = var.environment
+      ManagedBy   = "Terraform"
+    }
   }
 }
 
 # -------------------------
-# Latest Amazon Linux 2023
+# VPC
 # -------------------------
 
-data "aws_ami" "amazon_linux" {
-  most_recent = true
-  owners      = ["amazon"]
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "6.5.1"
 
-  filter {
-    name   = "name"
-    values = ["al2023-ami-*-x86_64"]
-  }
+  name = "${var.project_name}-vpc"
+  cidr = "10.0.0.0/16"
 
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
-
-# -------------------------
-# Security Group
-# -------------------------
-
-resource "aws_security_group" "employee_attendance" {
-  name        = "${var.project_name}-sg"
-  description = "Security group for Employee Attendance application"
-  vpc_id      = data.aws_vpc.default.id
-
-  # SSH
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  # Flask application
-  ingress {
-    description = "Employee Attendance App"
-    from_port   = 5000
-    to_port     = 5000
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  # HTTP
-  ingress {
-    description = "HTTP"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  egress {
-    description = "Allow outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name    = "${var.project_name}-sg"
-    Project = var.project_name
-  }
-}
-
-# -------------------------
-# EC2 Instance
-# -------------------------
-
-resource "aws_instance" "employee_attendance" {
-  ami           = data.aws_ami.amazon_linux.id
-  instance_type = var.instance_type
-
-  subnet_id = data.aws_subnets.default.ids[0]
-
-  vpc_security_group_ids = [
-    aws_security_group.employee_attendance.id
+  azs = [
+    "ap-south-1a",
+    "ap-south-1b",
+    "ap-south-1c"
   ]
 
-  user_data = <<-EOF
-              #!/bin/bash
-              dnf update -y
-              dnf install -y docker
-              systemctl enable docker
-              systemctl start docker
+  private_subnets = [
+    "10.0.1.0/24",
+    "10.0.2.0/24",
+    "10.0.3.0/24"
+  ]
 
-              usermod -aG docker ec2-user
+  public_subnets = [
+    "10.0.101.0/24",
+    "10.0.102.0/24",
+    "10.0.103.0/24"
+  ]
 
-              docker pull sabesh2003/attendance-app:latest
+  enable_nat_gateway = true
+  single_nat_gateway = true
 
-              docker run -d \
-                --name employee-attendance \
-                -p 5000:5000 \
-                --restart unless-stopped \
-                sabesh2003/attendance-app:latest
-              EOF
+  enable_dns_hostnames = true
+  enable_dns_support   = true
+}
+
+# -------------------------
+# EKS
+# -------------------------
+
+module "eks" {
+  source  = "terraform-aws-modules/eks/aws"
+  version = "21.25.0"
+
+  name               = var.cluster_name
+  kubernetes_version = var.kubernetes_version
+
+  endpoint_public_access = true
+
+  enable_cluster_creator_admin_permissions = true
+
+  vpc_id     = module.vpc.vpc_id
+  subnet_ids = module.vpc.private_subnets
+
+  # -------------------------
+  # EKS Control Plane Logs
+  # -------------------------
+
+  enabled_log_types = [
+    "api",
+    "audit",
+    "authenticator",
+    "controllerManager",
+    "scheduler"
+  ]
+
+  # -------------------------
+  # EKS Add-ons
+  # -------------------------
+
+  addons = {
+    vpc-cni = {
+      most_recent    = true
+      before_compute = true
+    }
+
+    eks-pod-identity-agent = {
+      most_recent    = true
+      before_compute = true
+    }
+
+    kube-proxy = {
+      most_recent = true
+    }
+
+    coredns = {
+      most_recent = true
+    }
+  }
+
+  # -------------------------
+  # Managed Node Group
+  # -------------------------
+
+  eks_managed_node_groups = {
+    attendance = {
+      name = "attendance-nodes"
+
+      instance_types = [var.node_instance_type]
+
+      min_size     = 1
+      max_size     = 2
+      desired_size = 1
+
+      subnet_ids = module.vpc.private_subnets
+
+      capacity_type = "ON_DEMAND"
+    }
+  }
+
+  # -------------------------
+  # Tags
+  # -------------------------
 
   tags = {
-    Name    = "${var.project_name}-server"
     Project = var.project_name
   }
 }

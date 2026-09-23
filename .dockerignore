@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+*.db
+.env
+.vscode
+.idea
+Links
+Bing.url
+README.md

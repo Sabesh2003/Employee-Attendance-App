@@ -3,7 +3,7 @@ import sqlite3
 from datetime import datetime
 
 app = Flask(__name__)
-DB_PATH = "attendance.db"
+DB_PATH = "/app/data/attendance.db"
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -51,6 +51,10 @@ def records():
 @app.route("/health")
 def health():
     return {"status": "healthy"}, 200
+
+@app.route("/version")
+def version():
+    return {"version": "v3"}, 200
 
 if __name__ == "__main__":
     init_db()

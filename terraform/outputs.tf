@@ -1,14 +1,24 @@
-output "instance_id" {
-  description = "EC2 instance ID"
-  value       = aws_instance.employee_attendance.id
+output "vpc_id" {
+  description = "VPC ID"
+  value       = module.vpc.vpc_id
 }
 
-output "public_ip" {
-  description = "Public IP address of the EC2 instance"
-  value       = aws_instance.employee_attendance.public_ip
+output "eks_cluster_name" {
+  description = "EKS cluster name"
+  value       = module.eks.cluster_name
 }
 
-output "app_url" {
-  description = "Employee Attendance application URL"
-  value       = "http://${aws_instance.employee_attendance.public_ip}:5000"
+output "eks_cluster_endpoint" {
+  description = "EKS cluster API endpoint"
+  value       = module.eks.cluster_endpoint
+}
+
+output "eks_cluster_arn" {
+  description = "EKS cluster ARN"
+  value       = module.eks.cluster_arn
+}
+
+output "private_subnets" {
+  description = "Private subnet IDs"
+  value       = module.vpc.private_subnets
 }
